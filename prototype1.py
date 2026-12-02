@@ -11,6 +11,8 @@ import secrets
 USERS_FILE = Path(__file__).with_name("users.csv")
 
 pygame.init()
+if not pygame.font.get_init():
+    raise RuntimeError("Pygame fonts could not be initialised")
 
 clock = pygame.time.Clock()
 screen = None
@@ -97,6 +99,7 @@ def login(username, password):
             if len(row) == 3:
                 #Older Prototype 1 files stored the password as plain text.
                 if row[1] == password:
+                    upgrade_password(row[0], password)
                     return True
 
                 #Also allow the fixed-salt hash used in an earlier version.
