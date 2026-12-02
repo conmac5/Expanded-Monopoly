@@ -11,8 +11,6 @@ import secrets
 USERS_FILE = Path(__file__).with_name("users.csv")
 
 pygame.init()
-if not pygame.font.get_init():
-    raise RuntimeError("Pygame fonts could not be initialised")
 
 clock = pygame.time.Clock()
 screen = None
@@ -40,11 +38,19 @@ def draw_text(text, font, text_colour, x, y):
     img = font.render(text, True, text_colour)
     screen.blit(img, (x, y))
 
+#Set the number of max login attempts to 3
+max_login_attempts = 3
+failed_login_attempts = 0
+
+#Recovery code
+recovery_code = os.environ.get("Monopoly_Recovery_Code", "")
+
 #CSV functions
 
 #Create a salted hash for storing and checking passwords
 def hash_password(password, salt):
     return hashlib.sha256((salt + password).encode()).hexdigest()
+
 
 #Register a new account
 def register(username, password, password2):
@@ -59,6 +65,7 @@ def register(username, password, password2):
     #Password strength test
     if len(password) < 8:
         return False, "Password length is too short"
+
 
     #Check whether the username already exists
     if USERS_FILE.exists():
@@ -94,12 +101,10 @@ def login(username, password):
         for row in reader:
             if not row or row[0] != username:
                 continue
-
             #Support the existing username,password,wins format
             if len(row) == 3:
                 #Older Prototype 1 files stored the password as plain text.
                 if row[1] == password:
-                    upgrade_password(row[0], password)
                     return True
 
                 #Also allow the fixed-salt hash used in an earlier version.
@@ -113,6 +118,7 @@ def login(username, password):
                 return secrets.compare_digest(entered_hash, row[1])
 
     return False
+
 
 #Get the usernames and win totals from the CSV
 #Supports both the older username,password,wins and the newer hashed-password format
@@ -190,6 +196,7 @@ def create_button_image(text,width,height,bg_colour,text_colour,border_colour):
     #Centre text
     text_rect = text_surface.get_rect(center=(width // 2, height // 2))
     surface.blit(text_surface,text_rect)
+
     return surface
 
 #Button class
@@ -284,6 +291,8 @@ instruction_btn_img = create_button_image("Instruction",220,80,dark_bg,white_tex
 create_account_btn_img = create_button_image("Create Account",220,60,dark_bg,white_text,grey_border)
 login_submit_btn_img = create_button_image("Login",220,60,dark_bg,white_text,grey_border)
 back_btn_img = create_button_image("Back",150,50,dark_bg,white_text,grey_border)
+recovery_submit_btn_img = create_button_image("Submit Code", 220, 60, dark_bg, white_text, grey_border)
+
 
 #Create button objects
 register_button = Button(590,300,register_btn_img,1)
@@ -292,6 +301,7 @@ instruction_button = Button(590,520,instruction_btn_img,1)
 create_account_button = Button(590,660,create_account_btn_img,1)
 login_submit_button = Button(590,610,login_submit_btn_img,1)
 back_button = Button(20,20,back_btn_img,1)
+recovery_submit_button = Button(590, 610, recovery_submit_btn_img, 1)
 
 #Create input boxes
 
@@ -303,6 +313,9 @@ register_password2_box = InputBox(570,540,300,50)
 #Login boxes
 login_username_box = InputBox(570,380,300,50)
 login_password_box = InputBox(570,480,300,50)
+
+#Recovery box
+recovery_code_box = InputBox(570, 480, 300, 50)
 
 
 #Variables
@@ -323,6 +336,7 @@ logged_in_username = ""
 #Game Loop
 def main(login_only=False):
     global run, screen, screen_state, message, message_colour, logged_in_username
+    global logged_in_username, failed_login_attempts
 
     run = True
     screen = pygame.display.set_mode((screen_width, screen_height))
@@ -421,19 +435,29 @@ def main(login_only=False):
 
                 #Check CSV
                 if login(username, password):
+                    failed_login_attempts = 0
                     logged_in_username = username
                     message = "Login successful!"
                     message_colour = green
 
-                    #Clear login boxes
                     login_username_box.text = ""
                     login_password_box.text = ""
 
-                    #Go to game
                     screen_state = "game"
                 else:
-                    message = "Incorrect username or password!"
-                    message_colour = red
+                    failed_login_attempts += 1
+                    remaining = max_login_attempts - failed_login_attempts
+
+                    login_password_box.text = ""
+
+                    if failed_login_attempts >= max_login_attempts:
+                        screen_state = "recovery"
+                        recovery_code_box.text = ""
+                        message = "Please contact an employee for help."
+                        message_colour = red
+                    else:
+                        message = f"Incorrect username or password. {remaining} attempt(s) remaining."
+                        message_colour = red
 
             #Back button
             if back_button.draw(screen):
@@ -450,6 +474,38 @@ def main(login_only=False):
                 screen_state = "menu"
                 message = ""
 
+                
+        #Recovery screen
+        elif screen_state == "recovery":
+            draw_text("ACCOUNT RECOVERY", font, white_text, 430, 250)
+            draw_text(
+                "Please contact an employee for help.",
+                small_font,
+                white_text,
+                430,
+                370
+            )
+            draw_text("Enter the code they provide:", small_font, white_text, 430, 430)
+
+            recovery_code_box.draw(screen, password=True)
+
+            if message:
+                draw_text(message, small_font, message_colour, 430, 560)
+
+            if recovery_submit_button.draw(screen):
+                entered_code = recovery_code_box.text
+
+                if recovery_code and secrets.compare_digest(entered_code, recovery_code):
+                    failed_login_attempts = 0
+                    recovery_code_box.text = ""
+                    message = "Code accepted. Please log in again."
+                    message_colour = green
+                    screen_state = "login"
+                else:
+                    recovery_code_box.text = ""
+                    message = "Invalid code. Please contact an employee for help."
+                    message_colour = red
+
         #Game screen
         elif screen_state == "game":
             draw_text("Options screen",font,white_text,550,400)
@@ -457,6 +513,8 @@ def main(login_only=False):
 
         #Event handler
         for event in pygame.event.get():
+            if screen_state == "recovery":
+                recovery_code_box.handle_event(event)
             #Close window
             if event.type == pygame.QUIT:
                 run = False
@@ -481,7 +539,10 @@ def main(login_only=False):
 # Run the login screens and return the username when login succeeds.
 def authenticate():
     global run, screen_state, message, message_colour, logged_in_username
+    global logged_in_username, failed_login_attempts
 
+    failed_login_attempts = 0
+    
     run = True
     screen_state = "menu"
     message = ""
