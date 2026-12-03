@@ -41,6 +41,7 @@ def draw_text(text, font, text_colour, x, y):
 #Set the number of max login attempts to 3
 max_login_attempts = 3
 failed_login_attempts = 0
+recovery_code = "1234"
 
 #Recovery code
 recovery_code = os.environ.get("Monopoly_Recovery_Code", "")
@@ -485,7 +486,7 @@ def main(login_only=False):
                 430,
                 370
             )
-            draw_text("Enter the code they provide:", small_font, white_text, 430, 430)
+            draw_text("Enter the code:", small_font, white_text, 430, 430)
 
             recovery_code_box.draw(screen, password=True)
 
