@@ -454,7 +454,7 @@ def main(login_only=False):
                     if failed_login_attempts >= max_login_attempts:
                         screen_state = "recovery"
                         recovery_code_box.text = ""
-                        message = "Please contact an employee for help."
+                        message = ""
                         message_colour = red
                     else:
                         message = f"Incorrect username or password. {remaining} attempt(s) remaining."
