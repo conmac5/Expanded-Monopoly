@@ -98,12 +98,12 @@ def run_game(screen, clock, username, piece="", mode="Original Monopoly", add_wi
     # CPU actions are delayed so the player can follow what happened.
     cpu_deadline = pygame.time.get_ticks()
 
-    # Dice drag state. Dragging is only allowed for the human player's turn.
+    # Dice drag state.
     die_size = max(48, min(68, cell * 5 // 6))
     die_centers = None
     die_rects = []
-    dragging_die = None
-    drag_offset = (0, 0)
+    dragging_dice = False
+    last_mouse_pos = None
 
     def draw_button(rect, label, enabled=True):
         # Draw a button and visually indicate whether it is currently enabled.
@@ -193,15 +193,37 @@ def run_game(screen, clock, username, piece="", mode="Original Monopoly", add_wi
         elif kind == "jail": message = f"{p['name']} is just visiting Jail."
         elif kind == "free": message = f"{p['name']} landed on Free Parking."
 
+    win_recorded = False
+
     def finish_check():
         # Set the winner when at most one non-bankrupt player remains.
-        nonlocal game_over, winner, message
-        remaining = [i for i,p in enumerate(players) if p["active"]]
+        nonlocal game_over, winner, message, win_recorded
+
+        remaining = [
+            i for i, p in enumerate(players)
+            if p["active"]
+        ]
+
         if len(remaining) <= 1:
-            game_over = True; winner = remaining[0] if remaining else None
-            message = players[winner]["name"] + " wins!" if winner is not None else "Everyone is bankrupt."
-            # The account callback is used only when the human player wins.
-            if winner == 0 and add_win: add_win(username)
+
+            game_over = True
+
+            winner = remaining[0] if remaining else None
+
+            if winner is not None:
+
+                message = players[winner]["name"] + " wins!"
+
+            else:
+
+                message = "Everyone is bankrupt."
+
+            # Only record the human player's win once.
+            if winner == 0 and add_win and not win_recorded:
+
+                add_win(username)
+
+                win_recorded = True
 
     def finish_roll():
         # Complete the move after the dice have finished their roll animation.
@@ -269,34 +291,136 @@ def run_game(screen, clock, username, piece="", mode="Original Monopoly", add_wi
             if p["human"] and p["piece"]:
                 screen.blit(price_font.render("Piece: "+p["piece"],True,muted),(40,y+43))
         human = current == 0 and players[0]["active"]
-
+      
         # Draw each tile, fitting its name inside the tile and showing price, owner, and tokens.
-        for i,(name,kind,group,price,rent) in enumerate(_BOARD):
-            x,y = positions[i]; rect = pygame.Rect(x,y,cell,cell)
-            pygame.draw.rect(screen,(235,220,155) if kind == "go" else (232,224,194),rect)
-            pygame.draw.rect(screen,(45,50,48),rect,1)
+        for i, (name, kind, group, price, rent) in enumerate(_BOARD):
+
+            x, y = positions[i]
+            rect = pygame.Rect(x, y, cell, cell)
+
+            pygame.draw.rect(
+                screen,
+                (235, 220, 155) if kind == "go" else (232, 224, 194),
+                rect
+            )
+
+            pygame.draw.rect(screen, (45, 50, 48), rect, 1)
+
             if group in _GROUP_COLORS:
-                pygame.draw.rect(screen,_GROUP_COLORS[group],(x+1,y+1,cell-2,max(5,cell//14)))
-            max_width, max_height = cell-10, cell-36
-            lines = _wrapped_lines(name,tile_font,max_width)
-            while (max(lines and [tile_font.size(line)[0]] or [0]) > max_width or
-                   len(lines)*tile_font.get_linesize() > max_height) and tile_font.get_height() > 9:
-                tile_font = pygame.font.SysFont("Arial",tile_font.get_height()-1,bold=True)
-                lines = _wrapped_lines(name,tile_font,max_width)
-            block_h = len(lines)*tile_font.get_linesize()
-            start_y = y + max(cell//14+3, (cell-28-block_h)//2)
-            for line_no,line in enumerate(lines):
-                label = tile_font.render(line,True,(25,30,30))
-                screen.blit(label,label.get_rect(center=(x+cell//2,start_y+line_no*tile_font.get_linesize()+tile_font.get_linesize()//2)))
+                pygame.draw.rect(
+                    screen,
+                    _GROUP_COLORS[group],
+                    (x + 1, y + 1, cell - 2, max(5, cell // 14))
+                )
+
+            max_width = cell - 10
+            max_height = cell - 36
+
+            
+            # Use a separate font for each tile so one tile
+            # cannot accidentally shrink the font of another.
+            local_tile_font = pygame.font.SysFont(
+                "Arial",
+                max(10, min(16, cell // 8)),
+                bold=True
+            )
+
+            lines = _wrapped_lines(name, local_tile_font, max_width)
+
+            # Reduce the font size if the text does not fit.
+            while (
+                (max(
+                    [local_tile_font.size(text_line)[0] for text_line in lines],
+                    default=0
+                ) > max_width
+                 or len(lines) * local_tile_font.get_linesize() > max_height)
+                and local_tile_font.get_height() > 9
+            ):
+
+                local_tile_font = pygame.font.SysFont(
+                    "Arial",
+                    local_tile_font.get_height() - 1,
+                    bold=True
+                )
+
+                lines = _wrapped_lines(name, local_tile_font, max_width)
+
+            block_h = len(lines) * local_tile_font.get_linesize()
+
+            start_y = y + max(
+                cell // 14 + 3,
+                (cell - 28 - block_h) // 2
+            )
+
+            # Draw each line of the property name.
+            for line_no, line in enumerate(lines):
+
+                label = local_tile_font.render(
+                    line,
+                    True,
+                    (25, 30, 30)
+                )
+
+                screen.blit(
+                    label,
+                    label.get_rect(
+                        center=(
+                            x + cell // 2,
+                            start_y + line_no * local_tile_font.get_linesize()
+                            + local_tile_font.get_linesize() // 2
+                        )
+                    )
+                )
+
+
             if price:
-                cost = price_font.render(f"£{price}",True,(45,50,48))
-                screen.blit(cost,cost.get_rect(center=(x+cell//2,y+cell-20)))
+
+                cost = price_font.render(
+                    f"£{price}",
+                    True,
+                    (45, 50, 48)
+                )
+
+                screen.blit(
+                    cost,
+                    cost.get_rect(center=(x + cell // 2, y + cell - 20))
+                )
+
+            # Show the property owner.
             if owner[i] is not None:
-                pygame.draw.circle(screen,players[owner[i]]["color"],(x+cell-8,y+10),5)
-            occupants=[p for p in players if p["active"] and p["position"]==i]
-            for j,p in enumerate(occupants):
-                tx=int(x+cell//2+(j-(len(occupants)-1)/2)*13); ty=y+cell-8
-                pygame.draw.circle(screen,p["color"],(tx,ty),6); pygame.draw.circle(screen,(25,25,25),(tx,ty),6,1)
+
+                pygame.draw.circle(
+                    screen,
+                    players[owner[i]]["color"],
+                    (x + cell - 8, y + 10),
+                    5
+                )
+
+            # Show all players currently occupying this space.
+            occupants = [
+                p for p in players
+                if p["active"] and p["position"] == i
+            ]
+
+            for j, p in enumerate(occupants):
+
+                tx = int(
+                    x + cell // 2
+                    + (j - (len(occupants) - 1) / 2) * 13
+                )
+
+                ty = y + cell - 8
+
+                pygame.draw.circle(screen, p["color"], (tx, ty), 6)
+
+                pygame.draw.circle(
+                    screen,
+                    (25, 25, 25),
+                    (tx, ty),
+                    6,
+                    1
+                )
+
 
         # The board center displays the title, mode, dice result, turn, and latest event.
         center=pygame.Rect(board_x+cell,board_y+cell,cell*9,cell*9)
@@ -334,48 +458,118 @@ def run_game(screen, clock, username, piece="", mode="Original Monopoly", add_wi
             elif rolled:
                 advance()
 
-        # Handle closing, Escape, and clicks on the game controls.
         for event in pygame.event.get():
+
             if event.type == pygame.QUIT:
-                running=False
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                running=False
+                running = False
 
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if menu_rect.collidepoint(event.pos):
-                    running=False
-                elif not game_over and current == 0:
-                    if roll_rect.collidepoint(event.pos) and not rolled and not rolling:
-                        roll()
-                    elif not rolled and not rolling:
-                        # Pressing either physical die starts a drag.
-                        for i, rect in enumerate(die_rects):
-                            if rect.collidepoint(event.pos):
-                                dragging_die = i
-                                drag_offset = (die_centers[i][0]-event.pos[0], die_centers[i][1]-event.pos[1])
+            elif event.type == pygame.KEYDOWN:
+
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+
+            # Mouse button pressed.
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+
+                if event.button == 1:
+
+                    # Return to the main menu.
+                    if menu_rect.collidepoint(event.pos):
+                        running = False
+
+                    elif not game_over and current == 0:
+
+                        # Roll dice using the button.
+                        if (
+                            roll_rect.collidepoint(event.pos)
+                            and not rolled
+                            and not rolling
+                        ):
+                            roll()
+
+                        # Allow the human player to pick up both dice together.
+                        elif not rolled and not rolling:
+
+                            for rect in die_rects:
+
+                                if rect.collidepoint(event.pos):
+
+                                    dragging_dice = True
+                                    last_mouse_pos = event.pos
+
                                 break
-                    elif buy_rect.collidepoint(event.pos) and rolled:
-                        pos=players[0]["position"]; space=_BOARD[pos]
-                        if space[1] in ("property","railroad","utility") and owner[pos] is None and players[0]["cash"] >= space[3]:
-                            players[0]["cash"]-=space[3]; owner[pos]=0; message=f"You bought {space[0]} for £{space[3]}!"
-                    elif end_rect.collidepoint(event.pos) and rolled:
-                        advance()
 
-            elif event.type == pygame.MOUSEMOTION and dragging_die is not None:
-                # Move the picked-up die, clamped to the board centre rectangle.
-                new_rect = pygame.Rect(0, 0, die_size, die_size)
-                new_rect.center = (event.pos[0]+drag_offset[0], event.pos[1]+drag_offset[1])
-                new_rect.clamp_ip(center)
-                die_centers[dragging_die] = new_rect.center
+                        # Buy the property the player landed on.
+                        elif buy_rect.collidepoint(event.pos) and rolled:
 
-            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                if dragging_die is not None:
-                    dragging_die = None
-                    if current == 0 and not rolled and not game_over:
+                            pos = players[0]["position"]
+                            space = _BOARD[pos]
+
+                            if (
+                                space[1] in ("property", "railroad", "utility")
+                                and owner[pos] is None
+                                and players[0]["cash"] >= space[3]
+                            ):
+
+                                players[0]["cash"] -= space[3]
+                                owner[pos] = 0
+
+                                message = (
+                                    f"You bought {space[0]} "
+                                    f"for £{space[3]}!"
+                                )
+
+                        # End the player's turn.
+                        elif end_rect.collidepoint(event.pos) and rolled:
+
+                            advance()
+
+            
+            # Move both dice together with the mouse.
+            elif event.type == pygame.MOUSEMOTION:
+
+                if dragging_dice:
+
+                    dx = event.pos[0] - last_mouse_pos[0]
+                    dy = event.pos[1] - last_mouse_pos[1]
+
+                    # Create a rectangle around both dice.
+                    group_rect = die_rects[0].union(die_rects[1])
+
+                    # Move the group.
+                    group_rect.move_ip(dx, dy)
+
+                    # Keep both dice inside the board centre.
+                    original_rect = die_rects[0].union(die_rects[1])
+
+                    group_rect.clamp_ip(center)
+
+                    actual_dx = group_rect.x - original_rect.x
+                    actual_dy = group_rect.y - original_rect.y
+
+                    # Move both dice by the same amount.
+                    die_centers = [
+                        (x + actual_dx, y + actual_dy)
+                        for x, y in die_centers
+                    ]
+
+                    last_mouse_pos = event.pos
+            
+            # Release both dice and start rolling.
+            elif event.type == pygame.MOUSEBUTTONUP:
+
+                if event.button == 1:
+
+                    if dragging_dice:
+
+                        dragging_dice = False
+                        last_mouse_pos = None
+
+                        # Start the dice rolling animation.
                         roll()
 
         # Cap rendering at 30 frames per second to keep the loop responsive.
         clock.tick(30)
-
+        
     # Return whether the human won; the main application can then resume its menu.
     return winner == 0
