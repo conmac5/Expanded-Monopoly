@@ -1,4 +1,3 @@
-
 #Prototype 1 code for my NEA. This includes registration and logging into a account.
 
 import pygame
@@ -41,21 +40,21 @@ def draw_text(text, font, text_colour, x, y):
 #Set the number of max login attempts to 3
 max_login_attempts = 3
 failed_login_attempts = 0
-recovery_code = "1234"
 
 #Recovery code
-recovery_code = os.environ.get("Monopoly_Recovery_Code", "")
+recovery_code = os.environ.get("Monopoly_Recovery_Code", "1234")
 
 #CSV functions
 
 #Create a salted hash for storing and checking passwords
 def hash_password(password, salt):
-    return hashlib.sha256((salt + password).encode()).hexdigest()
+    return hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
 
 
 #Register a new account
 def register(username, password, password2):
     #Make sure all boxes have something in them
+    username = username.strip()
     if not username or not password or not password2:
         return False, "Please fill in all boxes!"
 
@@ -67,56 +66,79 @@ def register(username, password, password2):
     if len(password) < 8:
         return False, "Password length is too short"
 
-
     #Check whether the username already exists
     if USERS_FILE.exists():
-        with open(USERS_FILE, mode="r", newline="") as f:
+        with open(USERS_FILE, mode="r", newline="", encoding="utf-8") as f:
             reader = csv.reader(f)
 
             for row in reader:
-                if len(row) >= 1 and row[0] == username:
+                if len(row) >= 1 and row[0].strip() == username:
                     return False, "Username already exists!"
 
     #Add the new account to the CSV
     salt = secrets.token_hex(16)
     password_hash = hash_password(password, salt)
 
-    with open(USERS_FILE, mode="a", newline="") as f:
+    with open(USERS_FILE, mode="a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         #Username, password hash, salt, number of wins
         writer.writerow([username, password_hash, salt, 0])
 
     return True, "Account created! Please login."
 
+
 #Login to an existing account
 def login(username, password):
-    # Check if the CSV file exists
+    #Check if the CSV file exists
     if not USERS_FILE.exists():
         return False
 
+    username = username.strip()
+
     #Open the CSV file
-    with open(USERS_FILE, mode="r", newline="") as f:
-        reader = csv.reader(f)
+    with open(USERS_FILE, mode="r", newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
 
-        #Check every row
-        for row in reader:
-            if not row or row[0] != username:
-                continue
-            #Support the existing username,password,wins format
-            if len(row) == 3:
-                #Older Prototype 1 files stored the password as plain text.
-                if row[1] == password:
-                    return True
+    changed = False
 
-                #Also allow the fixed-salt hash used in an earlier version.
-                if row[1] == hash_password(password, "5gz"):
-                    return True
+    #Check every row
+    for index, row in enumerate(rows):
+        if not row or row[0].strip() != username:
+            continue
 
-            #Check username and password using the secure format
-            if len(row) >= 4:
-                salt = row[2]
-                entered_hash = hash_password(password, salt)
-                return secrets.compare_digest(entered_hash, row[1])
+        #Support the existing username,password,wins format
+        if len(row) == 3:
+            #Older Prototype 1 files stored the password as plain text.
+            if row[1] == password:
+                salt = secrets.token_hex(16)
+                row[1] = hash_password(password, salt)
+                row.insert(2, salt)
+                row = [row[0], row[1], row[2], row[3]]
+                rows[index] = row
+                changed = True
+                valid = True
+            #Also allow the fixed-salt hash used in an earlier version.
+            elif row[1] == hash_password(password, "5gz"):
+                salt = secrets.token_hex(16)
+                row[1] = hash_password(password, salt)
+                row.insert(2, salt)
+                row = [row[0], row[1], row[2], row[3]]
+                rows[index] = row
+                changed = True
+                valid = True
+            else:
+                valid = False
+
+            if changed:
+                with open(USERS_FILE, mode="w", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerows(rows)
+            return valid
+
+        #Check username and password using the secure format
+        if len(row) >= 4:
+            salt = row[2]
+            entered_hash = hash_password(password, salt)
+            return secrets.compare_digest(entered_hash, row[1])
 
     return False
 
@@ -129,7 +151,7 @@ def get_wins():
     if not USERS_FILE.exists():
         return players
 
-    with open(USERS_FILE, mode="r", newline="") as f:
+    with open(USERS_FILE, mode="r", newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
 
         for row in reader:
@@ -151,6 +173,7 @@ def get_wins():
 
     return players
 
+
 #Add one win to the account's win total
 def add_win(username):
     if not USERS_FILE.exists():
@@ -158,11 +181,11 @@ def add_win(username):
 
     rows = []
 
-    with open(USERS_FILE, mode="r", newline="") as f:
+    with open(USERS_FILE, mode="r", newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
 
         for row in reader:
-            if row and row[0] == username:
+            if row and row[0].strip() == username:
                 if len(row) >= 4:
                     wins_index = 3
                 elif len(row) >= 3:
@@ -178,7 +201,7 @@ def add_win(username):
 
             rows.append(row)
 
-    with open(USERS_FILE, mode="w", newline="") as f:
+    with open(USERS_FILE, mode="w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerows(rows)
 
@@ -294,7 +317,6 @@ login_submit_btn_img = create_button_image("Login",220,60,dark_bg,white_text,gre
 back_btn_img = create_button_image("Back",150,50,dark_bg,white_text,grey_border)
 recovery_submit_btn_img = create_button_image("Submit Code", 220, 60, dark_bg, white_text, grey_border)
 
-
 #Create button objects
 register_button = Button(590,300,register_btn_img,1)
 login_button = Button(590,410,login_btn_img,1)
@@ -305,7 +327,6 @@ back_button = Button(20,20,back_btn_img,1)
 recovery_submit_button = Button(590, 610, recovery_submit_btn_img, 1)
 
 #Create input boxes
-
 #Registration boxes
 register_username_box = InputBox(570,340,300,50)
 register_password_box = InputBox(570,440,300,50)
@@ -318,13 +339,11 @@ login_password_box = InputBox(570,480,300,50)
 #Recovery box
 recovery_code_box = InputBox(570, 480, 300, 50)
 
-
 #Variables
 run = True
 
 #Which screen are we currently on?
 #Options:"menu", "register", "login", "game"
-
 screen_state = "menu"
 
 #Message displayed on register/login screen
@@ -337,7 +356,7 @@ logged_in_username = ""
 #Game Loop
 def main(login_only=False):
     global run, screen, screen_state, message, message_colour, logged_in_username
-    global logged_in_username, failed_login_attempts
+    global failed_login_attempts
 
     run = True
     screen = pygame.display.set_mode((screen_width, screen_height))
@@ -367,10 +386,8 @@ def main(login_only=False):
 
             #Instructions button
             if instruction_button.draw(screen):
-                #I will add my instructions screen here when done
                 screen_state = "Instructions"
                 message = ""
-                print("Instructions clicked!")
 
         #Register screen
         elif screen_state == "register":
@@ -397,13 +414,9 @@ def main(login_only=False):
 
                 if success:
                     message_colour = green
-
-                    #Clear boxes
                     register_username_box.text = ""
                     register_password_box.text = ""
                     register_password2_box.text = ""
-
-                    #Go to login screen
                     screen_state = "login"
                 else:
                     message_colour = red
@@ -437,7 +450,7 @@ def main(login_only=False):
                 #Check CSV
                 if login(username, password):
                     failed_login_attempts = 0
-                    logged_in_username = username
+                    logged_in_username = username.strip()
                     message = "Login successful!"
                     message_colour = green
 
@@ -468,24 +481,28 @@ def main(login_only=False):
         #Instructions screen
         elif screen_state == "Instructions":
             draw_text("INSTRUCTIONS",font,white_text,530,210)
-            #Instructions screen will go here
+            instructions = [
+                "1. Register with a username and password.",
+                "2. Login to access the Monopoly menu.",
+                "3. Select a game mode and Monopoly piece.",
+                "4. Roll the dice and buy properties.",
+                "5. End your turn when you are ready.",
+                "6. The winning player receives one win."
+            ]
+            y = 320
+            for instruction in instructions:
+                draw_text(instruction, small_font, white_text, 430, y)
+                y += 55
 
             #Back button
             if back_button.draw(screen):
                 screen_state = "menu"
                 message = ""
 
-                
         #Recovery screen
         elif screen_state == "recovery":
             draw_text("ACCOUNT RECOVERY", font, white_text, 430, 250)
-            draw_text(
-                "Please contact an employee for help.",
-                small_font,
-                white_text,
-                430,
-                370
-            )
+            draw_text("Please contact an employee for help.", small_font, white_text, 430, 370)
             draw_text("Enter the code:", small_font, white_text, 430, 430)
 
             recovery_code_box.draw(screen, password=True)
@@ -540,10 +557,10 @@ def main(login_only=False):
 # Run the login screens and return the username when login succeeds.
 def authenticate():
     global run, screen_state, message, message_colour, logged_in_username
-    global logged_in_username, failed_login_attempts
+    global failed_login_attempts
 
     failed_login_attempts = 0
-    
+
     run = True
     screen_state = "menu"
     message = ""
